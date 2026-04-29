@@ -1,0 +1,213 @@
+{
+  "name": "Examy AI Generator",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "examy",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "webhook-node",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [0, 0],
+      "webhookId": "examy-ai-webhook"
+    },
+    {
+      "parameters": {
+        "url": "={{$json.body.file_url}}",
+        "responseFormat": "file",
+        "options": {}
+      },
+      "id": "download-file",
+      "name": "Download File from R2",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [200, 0]
+    },
+    {
+      "parameters": {
+        "operation": "extract",
+        "filePropertyName": "data",
+        "options": {}
+      },
+      "id": "extract-pdf",
+      "name": "Extract PDF",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [400, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-api-key", "value": "={{$env.ANTHROPIC_API_KEY}}" },
+            { "name": "anthropic-version", "value": "2023-06-01" },
+            { "name": "content-type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            { "name": "model", "value": "claude-3-opus-20240229" },
+            { "name": "max_tokens", "value": 4096 },
+            { "name": "system", "value": "Kamu adalah asisten profesional pembuat soal ujian untuk guru Indonesia.\nTugasmu: analisis materi yang diberikan dan buat soal sesuai instruksi.\n\nATURAN:\n1. Output HANYA JSON valid — tanpa teks lain, tanpa backtick markdown.\n2. Soal harus bersumber dari materi yang diberikan, bukan pengetahuan umum.\n3. Bahasa Indonesia formal dan jelas.\n4. Jumlah soal, tipe, dan kesulitan harus persis sesuai instruksi.\n\nFORMAT OUTPUT:\n{\n  \"meta\": {\n    \"mata_pelajaran\": \"string\",\n    \"jenjang\": \"string\",\n    \"jumlah_soal\": number,\n    \"tipe\": \"pilihan_ganda | essay | campuran\",\n    \"kesulitan\": \"string\"\n  },\n  \"soal\": [\n    {\n      \"nomor\": number,\n      \"tipe\": \"pilihan_ganda | essay | benar_salah\",\n      \"pertanyaan\": \"string\",\n      \"pilihan\": { \"A\": \"...\", \"B\": \"...\", \"C\": \"...\", \"D\": \"...\", \"E\": \"...\" },\n      \"jawaban\": \"string\",\n      \"penjelasan\": \"string\"\n    }\n  ]\n}\n\nField \"pilihan\" diisi null untuk soal essay dan benar_salah." },
+            { "name": "messages", "value": "={{ [{ \"role\": \"user\", \"content\": \"Buat soal dengan ketentuan:\\n- Mata Pelajaran : \" + $('Webhook').item.json.body.form_data.mata_pelajaran + \"\\n- Jenjang : \" + $('Webhook').item.json.body.form_data.jenjang + \"\\n- Jenis Soal : \" + $('Webhook').item.json.body.form_data.jenis_soal + \"\\n- Jumlah Soal : \" + $('Webhook').item.json.body.form_data.jumlah_soal + \"\\n- Kesulitan : \" + $('Webhook').item.json.body.form_data.kesulitan + \"\\n- Topik : \" + $('Webhook').item.json.body.form_data.topik + \"\\n\\n[MATERI]:\\n\" + $json.text }] }}" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "call-claude",
+      "name": "Call Claude (Anthropic)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [600, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const claudeResponse = JSON.parse($input.item.json.content[0].text);\nconst meta = claudeResponse.meta;\nconst soalList = claudeResponse.soal;\n\nfunction renderSoal(s) {\n  if (s.tipe === 'pilihan_ganda') {\n    const opts = ['A','B','C','D','E'].filter(k => s.pilihan[k]).map(k => \n      `<div class=\"choice\"><span class=\"choice-letter\">${k}.</span><span class=\"choice-text\">${s.pilihan[k]}</span></div>`\n    ).join('');\n    return `\n      <div class=\"question-block\">\n        <div class=\"question-header\">\n          <span class=\"q-number\">${s.nomor}.</span>\n          <span class=\"q-text\">${s.pertanyaan}</span>\n        </div>\n        <div class=\"choices\">${opts}</div>\n      </div>\n      <hr class=\"q-divider\">`;\n  }\n  if (s.tipe === 'essay') {\n    return `\n      <div class=\"question-block\">\n        <div class=\"question-header\">\n          <span class=\"q-number\">${s.nomor}.</span>\n          <span class=\"q-text\">${s.pertanyaan}</span>\n        </div>\n        <div class=\"essay-lines\"></div>\n      </div>\n      <hr class=\"q-divider\">`;\n  }\n  return '';\n}\n\nfunction renderKunci(list) {\n  return list.map(s => `<div class=\"grid-cell\">${s.nomor}</div><div class=\"grid-cell answer\">${s.jawaban}</div>`).join('');\n}\n\nfunction renderPembahasan(list) {\n  return list.map(s => `\n    <div class=\"explanation-block\">\n      <span class=\"exp-num\">No. ${s.nomor}.</span>\n      <span class=\"exp-answer\">${s.jawaban}</span>\n      ${s.penjelasan}\n    </div>`\n  ).join('');\n}\n\nconst html = `<!DOCTYPE html>\n<html lang=\"id\">\n<head>\n<meta charset=\"UTF-8\">\n<style>\n  * { margin:0; padding:0; box-sizing:border-box; }\n  body { font-family:'Times New Roman',Times,serif; font-size:12pt; color:#1a1a1a; }\n  .page { padding:20px; }\n  .header { display:flex; border-bottom:3px solid #1a1a1a; padding-bottom:10px; margin-bottom:10px; }\n  .info-bar { display:grid; grid-template-columns:repeat(4,1fr); border:1.5px solid #1a1a1a; margin:10px 0; }\n  .info-item { padding:5px; border-right:1px solid #1a1a1a; font-size:9.5pt; }\n  .info-item:last-child { border-right:none; }\n  .question-block { margin-bottom:14px; }\n  .question-header { display:flex; gap:8px; margin-bottom:5px; }\n  .q-number { font-weight:bold; min-width:22px; font-size:11pt; }\n  .q-text { font-size:11pt; line-height:1.55; flex:1; }\n  .choices { padding-left:30px; margin-top:5px; display:grid; grid-template-columns:1fr 1fr; gap:3px 20px; }\n  .choice { display:flex; gap:6px; font-size:10.5pt; }\n  .q-divider { border:none; border-top:1px dashed #ccc; margin:14px 0; }\n  .essay-lines { border-bottom:1px solid #ccc; margin:6px 0 4px 30px; height:60px; }\n  .answer-key-page { margin-top:30px; border-top:3px double #1a1a1a; padding-top:14px; page-break-before:always; }\n  .answer-grid { display:grid; grid-template-columns:repeat(4,1fr); border:1.5px solid #1a1a1a; }\n  .grid-header { background:#1a1a1a; color:#fff; text-align:center; padding:5px; }\n  .grid-cell { border-top:1px solid #ccc; padding:4px; text-align:center; }\n  .grid-cell.answer { font-weight:bold; }\n  .explanation-block { margin-bottom:10px; font-size:10pt; }\n  .exp-num { font-weight:bold; margin-right:4px; }\n</style>\n</head>\n<body>\n<div class=\"page\">\n  <div class=\"header\">\n    <h2>Ulangan Harian — ${meta.mata_pelajaran}</h2>\n  </div>\n  <div class=\"info-bar\">\n    <div class=\"info-item\"><b>Mata Pelajaran:</b> ${meta.mata_pelajaran}</div>\n    <div class=\"info-item\"><b>Jenjang:</b> ${meta.jenjang}</div>\n    <div class=\"info-item\"><b>Jumlah Soal:</b> ${meta.jumlah_soal}</div>\n    <div class=\"info-item\"><b>Kesulitan:</b> ${meta.kesulitan}</div>\n  </div>\n  <h3>Soal</h3>\n  ${soalList.map(s => renderSoal(s)).join('')}\n  <div class=\"answer-key-page\">\n    <h3>Kunci Jawaban &amp; Pembahasan</h3>\n    <div class=\"answer-grid\">\n      <div class=\"grid-header\">No.</div><div class=\"grid-header\">Jawaban</div>\n      <div class=\"grid-header\">No.</div><div class=\"grid-header\">Jawaban</div>\n      ${renderKunci(soalList)}\n    </div>\n    <h4>Pembahasan Singkat</h4>\n    ${renderPembahasan(soalList)}\n  </div>\n</div>\n</body>\n</html>`;\n\nreturn { json: { html } };"
+      },
+      "id": "build-html",
+      "name": "Build HTML",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [800, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.pdfshift.io/v3/convert/pdf",
+        "authentication": "basicAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            { "name": "source", "value": "={{$json.html}}" },
+            { "name": "format", "value": "A4" },
+            { "name": "margin", "value": "1cm" }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "id": "html-to-pdf",
+      "name": "PDFShift HTML to PDF",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1000, 0],
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "pdfshift",
+          "name": "PDFShift API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "={{$('Webhook').item.json.body.upload_url}}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Content-Type", "value": "application/pdf" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "binaryData",
+        "inputDataFieldName": "data",
+        "options": {}
+      },
+      "id": "upload-to-r2",
+      "name": "Upload to R2",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1200, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$('Webhook').item.json.body.callback_url}}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-Secret", "value": "={{$env.EXAMY_WORKERS_SECRET}}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            { "name": "order_id", "value": "={{$('Webhook').item.json.body.order_id}}" },
+            { "name": "r2_key_output", "value": "={{$('Webhook').item.json.body.r2_key_output}}" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "callback-workers",
+      "name": "Callback Workers",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1400, 0]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          { "node": "Download File from R2", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Download File from R2": {
+      "main": [
+        [
+          { "node": "Extract PDF", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Extract PDF": {
+      "main": [
+        [
+          { "node": "Call Claude (Anthropic)", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Call Claude (Anthropic)": {
+      "main": [
+        [
+          { "node": "Build HTML", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Build HTML": {
+      "main": [
+        [
+          { "node": "PDFShift HTML to PDF", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "PDFShift HTML to PDF": {
+      "main": [
+        [
+          { "node": "Upload to R2", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Upload to R2": {
+      "main": [
+        [
+          { "node": "Callback Workers", "type": "main", "index": 0 }
+        ]
+      ]
+    }
+  }
+}

@@ -1,0 +1,33 @@
+/**
+ * Examy — Cloudflare Workers Configuration
+ * https://developers.cloudflare.com/workers/wrangler/configuration/
+ */
+{
+    "$schema": "node_modules/wrangler/config-schema.json",
+    "name": "examy-web",
+    "main": ".open-next/worker.js",
+    "compatibility_date": "2025-03-01",
+    "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+    "assets": {
+        "binding": "ASSETS",
+        "directory": ".open-next/assets"
+    },
+    "observability": {
+        "enabled": true
+    },
+    "d1_databases": [
+        {
+            "binding": "DB",
+            "database_name": "examy-db",
+            "database_id": "42dedf86-7135-4e70-a87e-5e75572f1782",
+            "migrations_dir": "./src/drizzle"
+        }
+    ],
+    "r2_buckets": [
+        {
+            "bucket_name": "examy-files",
+            "binding": "R2_BUCKET",
+            "preview_bucket_name": "examy-files-dev"
+        }
+    ]
+}

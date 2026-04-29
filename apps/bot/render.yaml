@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: examy-bot
+    runtime: python
+    rootDir: apps/bot
+    buildCommand: pip install -r requirements.txt
+    startCommand: python bot.py
+    envVars:
+      - key: TELEGRAM_TOKEN
+        sync: false
+      - key: WORKERS_URL
+        sync: false
+      - key: WORKERS_KEY
+        sync: false
+      - key: BOT_SECRET
+        sync: false
+      - key: PRICE_BASIC
+        value: "5000"
+      - key: PRICE_PRO
+        value: "10000"
+      - key: ADMIN_TELEGRAM_ID
+        sync: false
+      - key: PORT
+        value: "10000"

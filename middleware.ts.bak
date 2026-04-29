@@ -1,0 +1,14 @@
+// Examy — Middleware (minimal for Sprint 1)
+// API routes handle their own auth via X-Secret header
+// Dashboard auth will be added in roadmap v2
+
+import { type NextRequest, NextResponse } from "next/server";
+
+export async function middleware(_request: NextRequest) {
+	return NextResponse.next();
+}
+
+export const config = {
+	// No route protection needed in Sprint 1 (API-first)
+	matcher: [],
+};

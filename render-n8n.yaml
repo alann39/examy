@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: examy-n8n
+    env: docker
+    image: n8nio/n8n:latest
+    envVars:
+      - key: N8N_PORT
+        value: 10000
+      - key: N8N_PROTOCOL
+        value: https
+      - key: NODE_ENV
+        value: production
+      - key: WEBHOOK_URL
+        sync: false
+      - key: EXAMY_WORKERS_SECRET
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: PDFSHIFT_API_KEY
+        sync: false
+    disk:
+      name: n8n-data
+      mountPath: /home/node/.n8n
+      sizeGB: 1
